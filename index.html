@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>SRT 세종러닝팀 D조 출석부</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&display=swap');
+        
+        :root {
+            --sat: env(safe-area-inset-top);
+            --sar: env(safe-area-inset-right);
+            --sab: env(safe-area-inset-bottom);
+            --sal: env(safe-area-inset-left);
+        }
+
+        body { 
+            font-family: 'Noto Sans KR', sans-serif; 
+            -webkit-tap-highlight-color: transparent;
+            word-break: keep-all;
+            background-color: #f8fafc;
+            overflow-x: hidden;
+        }
+
+        /* 헤더 압축 */
+        .sticky-header {
+            top: 0;
+            padding-top: calc(0.5rem + var(--sat));
+        }
+
+        .calendar-grid { 
+            display: grid; 
+            grid-template-columns: repeat(7, 1fr); 
+            gap: 4px; 
+        }
+
+        .loading-overlay { 
+            position: fixed; inset: 0; background: white; z-index: 9999; 
+            display: flex; align-items: center; justify-content: center; 
+        }
+
+        /* 바텀 시트 스타일 모달 */
+        .modal-overlay { 
+            position: fixed; inset: 0; background: rgba(15, 23, 42, 0.7); 
+            z-index: 3000; display: none; align-items: flex-end; justify-content: center; 
+            backdrop-filter: blur(4px); 
+        }
+        
+        .modal-content { 
+            background: white; width: 100%; max-width: 500px; 
+            border-radius: 1.5rem 1.5rem 0 0; overflow: hidden; 
+            transform: translateY(100%); transition: transform 0.25s ease-out; 
+            padding-bottom: calc(1rem + var(--sab));
+        }
+
+        .modal-overlay.active { display: flex; }
+        .modal-overlay.active .modal-content { transform: translateY(0); }
+        
+        /* 이름 선택 오버레이 - 항상 첫 화면 */
+        #memberSelectionOverlay { 
+            position: fixed; inset: 0; background: #ffffff; z-index: 4000; 
+            display: flex; flex-direction: column; padding: 1rem;
+            padding-top: calc(1.5rem + var(--sat));
+        }
+
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        .today-card {
+            border: 2px solid #2563eb !important;
+            background-color: #eff6ff !important;
+        }
+        
+        .today-badge {
+            position: absolute;
+            top: -4px;
+            right: -4px;
+            background: #2563eb;
+            color: white;
+            font-size: 7px;
+            padding: 1px 4px;
+            border-radius: 4px;
+            font-weight: 900;
+        }
+
+        .btn-touch:active { transform: scale(0.97); opacity: 0.9; }
+        
+        /* 랭킹 리스트 압축 */
+        .rank-item {
+            padding: 0.75rem 1rem;
+        }
+    </style>
+</head>
+<body class="text-slate-800">
+
+    <!-- [접속 시 항상 표시되는 이름 선택 화면] -->
+    <div id="memberSelectionOverlay">
+        <div class="flex flex-col h-full max-w-md mx-auto w-full">
+            <div class="text-center mb-6">
+                <div class="inline-flex items-center justify-center w-14 h-14 bg-blue-600 rounded-2xl shadow-lg shadow-blue-100 mb-3">
+                    <i class="fas fa-running text-white text-2xl"></i>
+                </div>
+                <h1 class="text-2xl font-black text-slate-900">SRT D조 출석부</h1>
+                <p class="text-slate-400 text-xs font-bold mt-1 uppercase tracking-tighter">본인의 이름을 선택하여 접속하세요</p>
+            </div>
+            
+            <div id="nameGrid" class="grid grid-cols-4 gap-2 overflow-y-auto no-scrollbar pb-6 px-1">
+                <!-- JS에서 생성 -->
+            </div>
+
+            <div class="mt-auto py-2 text-center">
+                <p class="text-[9px] text-slate-300 font-bold uppercase tracking-widest">Sejong Running Team · Group D</p>
+            </div>
+        </div>
+    </div>
+
+    <div id="app" style="display:none;" class="min-h-screen">
+        <div id="loading" class="loading-overlay">
+            <div class="text-center">
+                <div class="animate-spin rounded-full h-8 w-8 border-4 border-blue-50 border-t-blue-600 mx-auto mb-3"></div>
+                <p class="text-slate-400 text-xs font-bold">기록 동기화 중...</p>
+            </div>
+        </div>
+
+        <!-- [헤더] 컴팩트 디자인 -->
+        <header class="sticky sticky-header z-50 bg-white/80 backdrop-blur-md border-b border-slate-100 px-4 py-2">
+            <div class="max-w-6xl mx-auto flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <button onclick="showNameSelection()" class="w-8 h-8 bg-slate-50 rounded-lg flex items-center justify-center text-slate-400 btn-touch">
+                        <i class="fas fa-sign-out-alt text-xs"></i>
+                    </button>
+                    <div>
+                        <span id="headerNameLabel" class="text-lg font-black text-slate-900">사용자</span>
+                        <span class="text-[9px] font-black bg-blue-600 text-white px-1.5 py-0.5 rounded ml-1">D-GROUP</span>
+                    </div>
+                </div>
+                
+                <div class="bg-slate-50 px-2 py-1 rounded-lg">
+                    <select id="memberSelect" class="bg-transparent border-none focus:ring-0 font-bold text-xs text-slate-600 outline-none appearance-none"></select>
+                </div>
+            </div>
+        </header>
+
+        <main class="max-w-6xl mx-auto p-3 space-y-4">
+            <!-- [상단 요약 정보] 한 화면에 들어오도록 높이 축소 -->
+            <div class="grid grid-cols-2 gap-3">
+                <div class="bg-blue-600 p-4 rounded-3xl text-white shadow-md relative overflow-hidden">
+                    <p id="distMonthTitle" class="text-[9px] font-black uppercase opacity-70 mb-0.5">1월 거리</p>
+                    <div class="text-2xl font-black"><span id="personalDistance">0.0</span><small class="text-xs ml-0.5 opacity-80">km</small></div>
+                </div>
+                <div class="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm relative">
+                    <p id="atndMonthTitle" class="text-[9px] font-black text-slate-400 uppercase mb-0.5">1월 출석</p>
+                    <div class="text-2xl font-black text-green-600"><span id="personalAttendance">0</span><small class="text-xs ml-0.5">회</small></div>
+                </div>
+            </div>
+
+            <!-- [달력 섹션] -->
+            <section class="bg-white rounded-[1.5rem] shadow-sm border border-slate-100 overflow-hidden">
+                <div class="px-4 py-3 flex items-center justify-between border-b border-slate-50 bg-slate-50/50">
+                    <button onclick="changeMonth(-1)" class="w-8 h-8 flex items-center justify-center rounded-full text-slate-300 btn-touch">
+                        <i class="fas fa-chevron-left text-xs"></i>
+                    </button>
+                    <h2 id="currentMonthLabel" class="text-sm font-black text-slate-700">2026년 1월</h2>
+                    <button onclick="changeMonth(1)" class="w-8 h-8 flex items-center justify-center rounded-full text-slate-300 btn-touch">
+                        <i class="fas fa-chevron-right text-xs"></i>
+                    </button>
+                </div>
+
+                <div class="p-2 pb-4">
+                    <div class="calendar-grid mb-2 px-1 text-center font-black text-[9px] uppercase tracking-tighter text-slate-300">
+                        <div class="text-red-300">Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div class="text-blue-300">Sat</div>
+                    </div>
+                    <div id="calendarBody" class="calendar-grid"></div>
+                </div>
+            </section>
+
+            <!-- [랭킹 섹션] 리스트 높이 최적화 -->
+            <section class="bg-white rounded-[1.5rem] shadow-sm border border-slate-100 overflow-hidden">
+                <div class="p-4">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="font-black text-base text-slate-800">
+                            <span id="rankingTitle">1월</span> 랭킹
+                        </h3>
+                        <div class="flex bg-slate-50 p-1 rounded-lg">
+                            <button onclick="toggleRankTab('distance')" id="tabDist" class="px-3 py-1 rounded-md text-[10px] font-black transition-all bg-white text-blue-600 shadow-sm">거리</button>
+                            <button onclick="toggleRankTab('attendance')" id="tabAtnd" class="px-3 py-1 rounded-md text-[10px] font-black transition-all text-slate-400">출석</button>
+                        </div>
+                    </div>
+                    <div id="rankingList" class="space-y-2"></div>
+                </div>
+            </section>
+        </main>
+
+        <!-- [입력 모달] -->
+        <div id="inputModal" class="modal-overlay" onclick="closeModal(event)">
+            <div class="modal-content" onclick="event.stopPropagation()">
+                <div class="px-6 pt-6 pb-2">
+                    <div class="flex justify-between items-center mb-6">
+                        <h3 id="modalDateLabel" class="text-lg font-black text-slate-900">2026-01-01</h3>
+                        <button onclick="closeModal(null)" class="w-8 h-8 bg-slate-50 rounded-full text-slate-300 flex items-center justify-center">
+                            <i class="fas fa-times text-xs"></i>
+                        </button>
+                    </div>
+
+                    <div class="space-y-6">
+                        <div class="relative flex items-center border-b-2 border-slate-100 focus-within:border-blue-500 pb-1">
+                            <input type="number" id="modalDistance" step="0.1" inputmode="decimal" 
+                                class="w-full text-4xl font-black text-blue-600 outline-none bg-transparent"
+                                placeholder="0.0">
+                            <span class="text-slate-300 font-black text-lg">KM</span>
+                        </div>
+
+                        <div id="attendanceRow" class="flex items-center justify-between bg-blue-50/50 p-4 rounded-2xl border border-blue-50">
+                            <div>
+                                <span class="block text-sm font-black text-blue-900">공식 훈련 출석</span>
+                                <span class="text-[9px] text-blue-400 font-bold uppercase">수요일 / 일요일 정기런</span>
+                            </div>
+                            <button id="modalAttendanceBtn" onclick="toggleModalAttendance()" class="w-10 h-10 rounded-full flex items-center justify-center transition-all bg-white text-slate-200 shadow-sm">
+                                <i class="fas fa-check text-xl"></i>
+                            </button>
+                        </div>
+
+                        <button onclick="saveModalData()" class="w-full py-4 rounded-2xl bg-blue-600 text-white font-black text-base shadow-lg shadow-blue-100 btn-touch">저장하기</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyCa8YWdRApNlSHl22xUsiic3WAz_z-EwxE",
+            authDomain: "final-fb1b9.firebaseapp.com",
+            databaseURL: "https://final-fb1b9-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "final-fb1b9",
+            storageBucket: "final-fb1b9.firebasestorage.app",
+            messagingSenderId: "661253015494",
+            appId: "1:661253015494:web:5ed3e19a14b0a11b6514c7"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getDatabase(app, firebaseConfig.databaseURL);
+        const safeAppId = "srt_sejong_d_group";
+
+        const MEMBERS = ["강동현", "강동훈", "김병식", "김미화", "김재산", "김찬석", "김한나", "류지찬", "박성환", "박종봉", "박창선", "서인수", "서정화", "소병득", "송채한", "신영섭", "안지훈", "오한천", "이승준", "이용구", "정덕수", "주효석"].sort();
+        
+        let selectedMember = null;
+        let selectedMonth = new Date().getMonth();
+        let records = {};
+        let rankTab = 'distance';
+        let currentModalDate = "";
+        let currentModalAttendance = false;
+
+        const today = new Date();
+        const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+        window.onload = async () => {
+            initNameGrid();
+            initMemberSelect();
+            // 항상 이름 선택 화면이 보이도록 초기 상태 설정
+            document.getElementById('memberSelectionOverlay').style.display = 'flex';
+            document.getElementById('app').style.display = 'none';
+
+            try {
+                await signInAnonymously(auth);
+                const recordsRef = ref(db, `artifacts/${safeAppId}/public/data/running_records`);
+                onValue(recordsRef, (snapshot) => {
+                    records = snapshot.val() || {};
+                    if(selectedMember) renderApp();
+                    document.getElementById('loading').style.opacity = '0';
+                    setTimeout(() => document.getElementById('loading').style.display = 'none', 500);
+                });
+            } catch (err) { console.error(err); }
+        };
+
+        function initNameGrid() {
+            const grid = document.getElementById('nameGrid');
+            MEMBERS.forEach(name => {
+                const btn = document.createElement('button');
+                btn.className = "py-3 bg-slate-50 border border-slate-100 rounded-xl font-black text-slate-600 shadow-sm btn-touch text-xs";
+                btn.innerText = name;
+                btn.onclick = () => selectMember(name);
+                grid.appendChild(btn);
+            });
+        }
+
+        window.selectMember = (name) => {
+            selectedMember = name;
+            document.getElementById('memberSelect').value = name;
+            document.getElementById('headerNameLabel').innerText = name;
+            document.getElementById('memberSelectionOverlay').style.display = 'none';
+            document.getElementById('app').style.display = 'block';
+            renderApp();
+        };
+
+        window.showNameSelection = () => {
+            selectedMember = null;
+            document.getElementById('memberSelectionOverlay').style.display = 'flex';
+            document.getElementById('app').style.display = 'none';
+        };
+
+        function initMemberSelect() {
+            const select = document.getElementById('memberSelect');
+            MEMBERS.forEach(m => {
+                const opt = document.createElement('option');
+                opt.value = m; opt.textContent = m;
+                select.appendChild(opt);
+            });
+            select.onchange = (e) => { 
+                selectedMember = e.target.value; 
+                document.getElementById('headerNameLabel').innerText = selectedMember;
+                renderApp(); 
+            };
+        }
+
+        window.changeMonth = (delta) => {
+            selectedMonth = Math.max(0, Math.min(11, selectedMonth + delta));
+            renderApp();
+        };
+
+        window.toggleRankTab = (tab) => {
+            rankTab = tab;
+            document.getElementById('tabDist').className = tab === 'distance' ? 'px-3 py-1 rounded-md text-[10px] font-black transition-all bg-white text-blue-600 shadow-sm' : 'px-3 py-1 rounded-md text-[10px] font-black transition-all text-slate-400';
+            document.getElementById('tabAtnd').className = tab === 'attendance' ? 'px-3 py-1 rounded-md text-[10px] font-black transition-all bg-white text-green-600 shadow-sm' : 'px-3 py-1 rounded-md text-[10px] font-black transition-all text-slate-400';
+            renderApp();
+        };
+
+        window.openInputModal = (dateStr) => {
+            currentModalDate = dateStr;
+            const record = records[`${selectedMember}_${dateStr}`] || { attendance: false, distance: 0 };
+            document.getElementById('modalDateLabel').innerText = dateStr;
+            document.getElementById('modalDistance').value = record.distance || '';
+            currentModalAttendance = record.attendance;
+            const dayOfWeek = new Date(dateStr).getDay();
+            const isOfficialDay = (dayOfWeek === 0 || dayOfWeek === 3);
+            document.getElementById('attendanceRow').style.display = isOfficialDay ? 'flex' : 'none';
+            updateModalAttendanceUI();
+            document.getElementById('inputModal').classList.add('active');
+        };
+
+        window.closeModal = (e) => {
+            if (e === null || e.target.id === 'inputModal') document.getElementById('inputModal').classList.remove('active');
+        };
+
+        window.toggleModalAttendance = () => {
+            currentModalAttendance = !currentModalAttendance;
+            updateModalAttendanceUI();
+        };
+
+        function updateModalAttendanceUI() {
+            const btn = document.getElementById('modalAttendanceBtn');
+            btn.className = currentModalAttendance ? 'w-10 h-10 rounded-full flex items-center justify-center bg-blue-600 text-white shadow-md' : 'w-10 h-10 rounded-full flex items-center justify-center bg-white text-slate-100 border border-slate-100';
+        }
+
+        window.saveModalData = async () => {
+            const distVal = document.getElementById('modalDistance').value;
+            const distance = distVal === '' ? 0 : parseFloat(distVal);
+            const docId = `${selectedMember}_${currentModalDate}`;
+            const data = {
+                member: selectedMember,
+                date: currentModalDate,
+                distance: distance,
+                attendance: currentModalAttendance,
+                month: selectedMonth + 1
+            };
+            try {
+                await set(ref(db, `artifacts/${safeAppId}/public/data/running_records/${docId}`), data);
+                closeModal(null);
+            } catch (e) { alert("저장 실패!"); }
+        };
+
+        function renderApp() {
+            if(!selectedMember) return;
+            const displayMonth = selectedMonth + 1;
+            document.getElementById('currentMonthLabel').innerText = `2026년 ${displayMonth}월`;
+            document.getElementById('distMonthTitle').innerText = `${displayMonth}월 거리`;
+            document.getElementById('atndMonthTitle').innerText = `${displayMonth}월 출석`;
+            document.getElementById('rankingTitle').innerText = `${displayMonth}월`;
+
+            const calendarBody = document.getElementById('calendarBody');
+            calendarBody.innerHTML = '';
+            const firstDay = new Date(2026, selectedMonth, 1).getDay();
+            const daysInMonth = new Date(2026, selectedMonth + 1, 0).getDate();
+
+            for (let i = 0; i < firstDay; i++) calendarBody.innerHTML += '<div class="aspect-square"></div>';
+
+            for (let d = 1; d <= daysInMonth; d++) {
+                const dateStr = `2026-${String(displayMonth).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+                const isToday = dateStr === todayStr;
+                const dayOfWeek = new Date(2026, selectedMonth, d).getDay();
+                const record = records[`${selectedMember}_${dateStr}`] || { attendance: false, distance: 0 };
+                
+                const dayEl = document.createElement('div');
+                dayEl.onclick = () => openInputModal(dateStr);
+                
+                let cardStyle = isToday ? 'today-card shadow-blue-50' : (record.distance > 0 ? 'border-blue-100 bg-blue-50/20' : 'border-slate-50 bg-white');
+
+                dayEl.className = `aspect-square border-2 rounded-xl p-1.5 flex flex-col justify-between cursor-pointer btn-touch transition-all ${cardStyle} relative`;
+                dayEl.innerHTML = `
+                    <div class="flex justify-between items-start w-full">
+                        <span class="text-[10px] font-black ${dayOfWeek === 0 ? 'text-red-400' : dayOfWeek === 6 ? 'text-blue-400' : 'text-slate-300'}">${d}</span>
+                        ${record.attendance ? '<i class="fas fa-check-circle text-green-500 text-[8px]"></i>' : ''}
+                        ${isToday ? '<span class="today-badge">오늘</span>' : ''}
+                    </div>
+                    <div class="text-center">
+                        <span class="text-[10px] font-black text-blue-800 leading-none">${record.distance > 0 ? record.distance.toFixed(1) : ''}</span>
+                    </div>
+                `;
+                calendarBody.appendChild(dayEl);
+            }
+            updateStatsAndRanking();
+        }
+
+        function updateStatsAndRanking() {
+            const currentM = selectedMonth + 1;
+            const stats = MEMBERS.reduce((acc, name) => { acc[name] = { name, totalDistance: 0, attendanceCount: 0 }; return acc; }, {});
+            
+            Object.values(records).forEach(rec => {
+                if (rec.month === currentM && stats[rec.member]) {
+                    stats[rec.member].totalDistance += parseFloat(rec.distance || 0);
+                    if (rec.attendance) stats[rec.member].attendanceCount += 1;
+                }
+            });
+
+            document.getElementById('personalDistance').innerText = stats[selectedMember].totalDistance.toFixed(1);
+            document.getElementById('personalAttendance').innerText = stats[selectedMember].attendanceCount;
+
+            const rankingList = document.getElementById('rankingList');
+            rankingList.innerHTML = '';
+            
+            const activeUsers = Object.values(stats).filter(s => s.totalDistance > 0 || s.attendanceCount > 0);
+            const sorted = activeUsers.sort((a, b) => rankTab === 'distance' ? b.totalDistance - a.totalDistance : b.attendanceCount - a.attendanceCount);
+
+            if (sorted.length === 0) {
+                rankingList.innerHTML = '<div class="text-center py-8 text-slate-300 font-bold text-xs italic">No records found.</div>';
+                return;
+            }
+
+            sorted.slice(0, 10).forEach((rank, idx) => {
+                const isMe = rank.name === selectedMember;
+                rankingList.innerHTML += `
+                    <div class="flex items-center gap-3 rank-item rounded-2xl border transition-all ${isMe ? 'bg-blue-600 text-white border-blue-400 shadow-md' : 'bg-slate-50 border-transparent'}">
+                        <div class="w-6 h-6 flex-shrink-0 flex items-center justify-center rounded-lg font-black text-[10px] ${idx < 3 ? 'bg-yellow-400 text-white' : (isMe ? 'bg-blue-500' : 'bg-white text-slate-400')}">
+                            ${idx + 1}
+                        </div>
+                        <div class="flex-1 truncate font-black text-xs">${rank.name}</div>
+                        <div class="text-right">
+                            <div class="font-black text-xs">${rankTab === 'distance' ? rank.totalDistance.toFixed(1) + '<small class="text-[9px] ml-0.5 opacity-60">km</small>' : rank.attendanceCount + '<small class="text-[9px] ml-0.5 opacity-60">회</small>'}</div>
+                        </div>
+                    </div>`;
+            });
+        }
+    </script>
+</body>
+</html>
